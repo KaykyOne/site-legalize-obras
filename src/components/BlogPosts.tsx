@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getReadingTime } from "./blogReadingTime";
 
 const API_URL = "https://vps62603.publiccloud.com.br";
 
@@ -21,7 +22,7 @@ export default function BlogPosts() {
     const fetchPosts = async () => {
       try {
         setLoading(true);
-        const res = await fetch(`${API_URL}/api/posts?populate=*`);
+        const res = await fetch(`${API_URL}/api/posts?populate=*&sort=publicadoEm:desc,createdAt:desc`);
         
         if (!res.ok) {
           throw new Error(`Erro ${res.status}: ${res.statusText}`);
@@ -76,14 +77,15 @@ export default function BlogPosts() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
       {posts.map((post) => {
-        const readTime = Math.ceil(post.content.split(" ").length / 200);
+        const readTime = getReadingTime(post.content);
+        const postUrl = `/blog/${post.id}`;
         
         return (
           <article
             key={post.id}
             className="bg-white rounded-lg overflow-hidden shadow-md hover:shadow-2xl transition-all duration-300 hover:-translate-y-2"
           >
-            <div className="relative h-48 overflow-hidden">
+            <a href={postUrl} aria-label={post.title} className="relative block h-48 overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2">
               <img
                 src={`${API_URL}${post.coverImage.url}`}
                 alt={post.title}
@@ -95,13 +97,13 @@ export default function BlogPosts() {
                   {post.category}
                 </span>
               </div>
-            </div>
+            </a>
 
             <div className="p-6">
               <div className="flex items-center gap-4 text-sm text-gray-500 mb-3">
                 <div className="flex items-center gap-1">
                   <span className="material-symbols-outlined text-sm">calendar_today</span>
-                  <span>{new Date(post.publicadoEm).toLocaleDateString("pt-BR")}</span>
+                  <span>{new Date(post.publicadoEm).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <span className="material-symbols-outlined text-sm">schedule</span>
@@ -110,7 +112,7 @@ export default function BlogPosts() {
               </div>
 
               <h3 className="text-lg font-bold text-secondary-color mb-3 leading-tight hover:text-primary-color transition-colors line-clamp-2">
-                {post.title}
+                <a href={postUrl}>{post.title}</a>
               </h3>
 
               <p className="text-gray-600 mb-4 line-clamp-3">
@@ -118,7 +120,7 @@ export default function BlogPosts() {
               </p>
 
               <a
-                href={`/blog/${post.id}`}
+                href={postUrl}
                 className="inline-flex items-center gap-2 text-primary-color font-semibold text-sm uppercase hover:gap-3 transition-all duration-200"
               >
                 Ler mais

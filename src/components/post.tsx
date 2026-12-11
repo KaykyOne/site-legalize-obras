@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getReadingTime } from "./blogReadingTime";
 
 // Lazy load para react-share (problema com SSR)
 const WhatsappShareButton = ({ url, title, children }: any) => {
@@ -45,38 +46,78 @@ interface Post {
 }
 
 export default function BlogPost({id}: {id: string}) {
-  const [post, setPost] = useState<Post | null>(null);
-  const [relatedPosts, setRelatedPosts] = useState<Post[]>([]);
+  const [result, setResult] = useState<
+    | { status: "loading" | "missing" | "error" }
+    | { status: "ready"; post: Post; relatedPosts: Post[] }
+  >({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    console.log("Fetching post with ID:", id);
+    const request = new AbortController();
+    setResult({ status: "loading" });
+
     const fetchPosts = async () => {
       try {
-        const res = await fetch(`${API_URL}/api/posts?populate=*`);
+        const res = await fetch(`${API_URL}/api/posts?populate=*`, { signal: request.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const posts: Post[] = data.data || [];
-        const foundPost = posts.find((p) => p.id === parseInt(id || "0"));
+        if (!Array.isArray(data.data)) throw new Error("Resposta inválida da API de posts");
+        if (request.signal.aborted) return;
+
+        const posts: Post[] = data.data;
+        const foundPost = posts.find((p) => String(p.id) === id);
         if (!foundPost) {
-          console.error("Post não encontrado com ID:", id);
+          setResult({ status: "missing" });
           return;
         }
-        setPost(foundPost);
-        setRelatedPosts(
-          posts
+
+        setResult({
+          status: "ready",
+          post: foundPost,
+          relatedPosts: posts
             .filter((p) => p.category === foundPost.category && p.id !== foundPost.id)
-            .slice(0, 3)
-        );
+            .slice(0, 3),
+        });
       } catch (error) {
-        console.error("Erro ao buscar posts:", error);
+        if (request.signal.aborted) return;
+        console.error("Erro ao carregar artigo:", error);
+        setResult({ status: "error" });
       }
     };
 
     fetchPosts();
-  }, [id]);
+    return () => request.abort();
+  }, [id, attempt]);
 
-  if (!post) return <div>Carregando...</div>;
+  if (result.status === "loading") {
+    return <p role="status" className="px-6 py-16 text-center text-gray-600">Carregando artigo…</p>;
+  }
 
-  const readTime = post.content.split(" ").length / 200;
+  if (result.status !== "ready") {
+    return (
+      <section className="px-6 py-16 text-center">
+        <h1 className="mb-6 text-2xl font-bold text-secondary-color">
+          {result.status === "missing" ? "Artigo não encontrado" : "Não foi possível carregar o artigo"}
+        </h1>
+        <div className="flex flex-wrap justify-center gap-4">
+          {result.status === "error" && (
+            <button
+              type="button"
+              onClick={() => setAttempt((previous) => previous + 1)}
+              className="cursor-pointer rounded-lg bg-secondary-color px-4 py-2 font-semibold text-white"
+            >
+              Tentar novamente
+            </button>
+          )}
+          <a href="/blog" className="rounded-lg px-4 py-2 font-semibold text-secondary-color underline">
+            Voltar ao blog
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  const { post, relatedPosts } = result;
 
   return (
       <div className="w-full min-h-screen bg-gray-50">
@@ -121,11 +162,11 @@ export default function BlogPost({id}: {id: string}) {
               </div>
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined">calendar_today</span>
-                <span>{new Date(post.publicadoEm).toLocaleDateString("pt-BR")}</span>
+                <span>{new Date(post.publicadoEm).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined">schedule</span>
-                <span>{readTime.toFixed(0)} min de leitura</span>
+                <span>{getReadingTime(post.content)} min de leitura</span>
               </div>
             </div>
           </div>
@@ -177,7 +218,7 @@ export default function BlogPost({id}: {id: string}) {
                   key={relatedPost.id}
                   className="bg-gray-50 rounded-lg overflow-hidden shadow-md hover:shadow-2xl transition-all duration-300 hover:-translate-y-2"
                 >
-                  <div className="relative h-48 overflow-hidden">
+                  <a href={`/blog/${relatedPost.id}`} aria-label={relatedPost.title} className="relative block h-48 overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2">
                     <img
                       src={`${API_URL}${relatedPost.coverImage.url}`}
                       alt={relatedPost.title}
@@ -188,16 +229,16 @@ export default function BlogPost({id}: {id: string}) {
                         {relatedPost.category}
                       </span>
                     </div>
-                  </div>
+                  </a>
 
                   <div className="p-6">
                     <div className="flex items-center gap-2 text-sm text-gray-500 mb-3">
                       <span className="material-symbols-outlined text-sm">schedule</span>
-                      {`${(relatedPost.content.split(" ").length / 200).toFixed(0)} min de leitura`}
+                      {getReadingTime(relatedPost.content)} min de leitura
                     </div>
 
                     <h3 className="text-lg font-bold text-secondary-color mb-3 leading-tight hover:text-primary-color transition-colors">
-                      {relatedPost.title}
+                      <a href={`/blog/${relatedPost.id}`}>{relatedPost.title}</a>
                     </h3>
 
                     <a
